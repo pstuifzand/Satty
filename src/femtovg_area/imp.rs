@@ -44,6 +44,7 @@ pub struct FemtoVgAreaMut {
     offset: Vec2D,
     drawables: Vec<Box<dyn Drawable>>,
     redo_stack: Vec<Box<dyn Drawable>>,
+    transformation_dpi_scale: f32, // DPI scale used when calculating transformation
 }
 
 #[glib::object_subclass]
@@ -80,17 +81,18 @@ impl GLAreaImpl for FemtoVGArea {
         let mut bc = self.canvas.borrow_mut();
         let canvas = bc.as_mut().unwrap(); // this unwrap is safe as long as we call "ensure_canvas" before
 
+        let dpi_scale = self.get_monitor_scale();
         canvas.set_size(
             width as u32,
             height as u32,
-            self.obj().scale_factor() as f32,
+            dpi_scale,
         );
 
-        // update scale factor
+        // update transformation and store DPI scale
         self.inner()
             .as_mut()
             .expect("Did you call init before using FemtoVgArea?")
-            .update_transformation(canvas);
+            .update_transformation(canvas, dpi_scale);
     }
     fn render(&self, _context: &gtk::gdk::GLContext) -> glib::Propagation {
         self.ensure_canvas();
@@ -154,8 +156,27 @@ impl FemtoVGArea {
             offset: Vec2D::zero(),
             drawables: Vec::new(),
             redo_stack: Vec::new(),
+            transformation_dpi_scale: 1.0,
         });
         self.sender.borrow_mut().replace(sender);
+    }
+
+    /// Get the current monitor's DPI scale factor
+    pub fn get_monitor_scale(&self) -> f32 {
+        use gtk::prelude::*;
+        let widget = self.obj();
+
+        // Try to get scale from the actual monitor the widget is on
+        if let Some(native) = widget.native() {
+            if let Some(surface) = native.surface() {
+                if let Some(monitor) = surface.display().monitor_at_surface(&surface) {
+                    return monitor.scale_factor() as f32;
+                }
+            }
+        }
+
+        // Fallback to widget scale
+        widget.scale_factor() as f32
     }
     fn ensure_canvas(&self) {
         if self.canvas.borrow().is_none() {
@@ -515,7 +536,11 @@ impl FemtoVgAreaMut {
     pub fn update_transformation(
         &mut self,
         canvas: &mut femtovg::Canvas<femtovg::renderer::OpenGl>,
+        dpi_scale: f32,
     ) {
+        // Store DPI scale used for this transformation
+        self.transformation_dpi_scale = dpi_scale;
+
         // calculate scale
         let image_width = self.background_image.width() as f32;
         let image_height = self.background_image.height() as f32;
@@ -539,16 +564,22 @@ impl FemtoVgAreaMut {
         );
     }
 
-    pub fn abs_canvas_to_image_coordinates(&self, input: Vec2D, dpi_scale_factor: f32) -> Vec2D {
+    pub fn abs_canvas_to_image_coordinates(&self, input: Vec2D, current_dpi_scale: f32) -> Vec2D {
+        // Adjust coordinates if DPI scale has changed since transformation was calculated
+        // If transformation was calculated with scale=2 but current scale=1,
+        // multiply input by ratio (2/1 = 2) to scale up to the transformation coordinate space
+        let scale_ratio = self.transformation_dpi_scale / current_dpi_scale;
         Vec2D::new(
-            (input.x * dpi_scale_factor - self.offset.x) / self.scale_factor,
-            (input.y * dpi_scale_factor - self.offset.y) / self.scale_factor,
+            (input.x * scale_ratio - self.offset.x) / self.scale_factor,
+            (input.y * scale_ratio - self.offset.y) / self.scale_factor,
         )
     }
-    pub fn rel_canvas_to_image_coordinates(&self, input: Vec2D, dpi_scale_factor: f32) -> Vec2D {
+    pub fn rel_canvas_to_image_coordinates(&self, input: Vec2D, current_dpi_scale: f32) -> Vec2D {
+        // Same adjustment for relative coordinates
+        let scale_ratio = self.transformation_dpi_scale / current_dpi_scale;
         Vec2D::new(
-            input.x * dpi_scale_factor / self.scale_factor,
-            input.y * dpi_scale_factor / self.scale_factor,
+            input.x * scale_ratio / self.scale_factor,
+            input.y * scale_ratio / self.scale_factor,
         )
     }
 }

@@ -5,7 +5,7 @@ use std::{cell::RefCell, rc::Rc};
 use gdk_pixbuf::{glib::subclass::types::ObjectSubclassIsExt, Pixbuf};
 use gtk::glib;
 use relm4::{
-    gtk::{self, prelude::WidgetExt},
+    gtk,
     Sender,
 };
 
@@ -70,19 +70,21 @@ impl FemtoVGArea {
     }
 
     pub fn abs_canvas_to_image_coordinates(&self, input: Vec2D) -> Vec2D {
+        let current_scale = self.imp().get_monitor_scale();
         self.imp()
             .inner()
             .as_mut()
             .expect("Did you call init before using FemtoVgArea?")
-            .abs_canvas_to_image_coordinates(input, self.scale_factor() as f32)
+            .abs_canvas_to_image_coordinates(input, current_scale)
     }
 
     pub fn rel_canvas_to_image_coordinates(&self, input: Vec2D) -> Vec2D {
+        let current_scale = self.imp().get_monitor_scale();
         self.imp()
             .inner()
             .as_mut()
             .expect("Did you call init before using FemtoVgArea?")
-            .rel_canvas_to_image_coordinates(input, self.scale_factor() as f32)
+            .rel_canvas_to_image_coordinates(input, current_scale)
     }
     pub fn init(
         &mut self,
